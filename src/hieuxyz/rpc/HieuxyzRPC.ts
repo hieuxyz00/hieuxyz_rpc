@@ -1,5 +1,5 @@
 import { Activity, SettableActivityType, ActivityTypeName, ActivityType } from '../gateway/entities/types';
-import { ImageService } from './ImageService';
+import { ImageService, UploadResult } from './ImageService';
 import { DiscordImage, ExternalImage, RawImage, RpcImage, ApplicationImage } from './RpcImage';
 import { logger } from '../utils/logger';
 
@@ -57,6 +57,13 @@ export class HieuxyzRPC {
      * Value: The resolved asset key (e.g., "mp:attachments/...").
      */
     private resolvedAssetsCache: Map<string, string> = new Map();
+
+    /**
+     * Cache for message IDs corresponding to assets, used for renewal.
+     * Key: A unique string from RpcImage.getCacheKey().
+     * Value: The Discord Message ID.
+     */
+    private assetMessageIds: Map<string, string> = new Map();
 
     /**
      * Maximum number of items in cache to prevent memory leaks/bloat over long runtime.
@@ -426,11 +433,21 @@ export class HieuxyzRPC {
         const expiryTimeMs = this.getExpiryTime(assetKey);
         if (expiryTimeMs && expiryTimeMs < Date.now() + 3600000) {
             // logger.info(`Asset ${cacheKey} is expiring soon. Renewing...`);
-            const assetId = assetKey.split('mp:attachments/')[1];
-            const newAsset = await this.imageService.renewImage(assetId);
-            if (newAsset) {
-                this.resolvedAssetsCache.set(cacheKey, newAsset);
-                return newAsset;
+
+            const messageId = this.assetMessageIds.get(cacheKey);
+            const parts = assetKey.split('/');
+            if (messageId && parts.length >= 4) {
+                const channelId = parts[1];
+                let filename = parts[parts.length - 1];
+                if (filename.includes('?')) filename = filename.split('?')[0];
+                const renewId = `${channelId}/${messageId}/${filename}`;
+                const newAsset = await this.imageService.renewImage(renewId);
+                if (newAsset) {
+                    this.resolvedAssetsCache.set(cacheKey, newAsset);
+                    return newAsset;
+                }
+            } else {
+                logger.warn(`Cannot renew asset: Message ID missing for ${cacheKey}`);
             }
             logger.warn(`Failed to renew asset, will use the old one.`);
         }
@@ -504,15 +521,19 @@ export class HieuxyzRPC {
             return await this.renewAssetIfNeeded(cacheKey, cachedAsset);
         }
 
-        const resolvedAsset = await image.resolve(this.imageService);
-        if (resolvedAsset) {
-            if (resolvedAsset.startsWith('app_asset:')) {
-                return this.resolveImage(image);
+        const result: UploadResult | undefined = await image.resolve(this.imageService);
+        if (result && result.id) {
+            if (result.message_id) {
+                this.assetMessageIds.set(cacheKey, result.message_id);
             }
-
-            this.resolvedAssetsCache.set(cacheKey, resolvedAsset);
+            if (result.id.startsWith('app_asset:')) {
+                const recursiveImage = new ApplicationImage(result.id.substring(10));
+                return this.resolveImage(recursiveImage);
+            }
+            this.resolvedAssetsCache.set(cacheKey, result.id);
+            return result.id;
         }
-        return resolvedAsset;
+        return undefined;
     }
 
     /**
@@ -584,6 +605,7 @@ export class HieuxyzRPC {
     public clearCache(): void {
         this.resolvedAssetsCache.clear();
         this.applicationAssetsCache.clear();
+        this.assetMessageIds.clear();
         logger.info('RPC Asset cache has been cleared.');
     }
 

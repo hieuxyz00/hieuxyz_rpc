@@ -9,6 +9,11 @@ export interface DiscordAsset {
     name: string;
 }
 
+export interface UploadResult {
+    id: string;
+    message_id?: string;
+}
+
 /**
  * A service to handle external image proxying and local image uploading.
  * Interact with a backend API service to manage image assets.
@@ -29,13 +34,13 @@ export class ImageService {
     /**
      * Get an asset key proxy for an external image URL.
      * @param url - URL of external image.
-     * @returns {Promise<string | undefined>} Asset key resolved or undefined if failed.
+     * @returns {Promise<UploadResult | undefined>} Asset key resolved or undefined if failed.
      */
-    public async getExternalUrl(url: string): Promise<string | undefined> {
+    public async getExternalUrl(url: string): Promise<UploadResult | undefined> {
         try {
             const response = await this.apiClient.get('/image', { params: { url } });
-            if (response.data && response.data.id) {
-                return response.data.id;
+            if (response.data && response.data.status === 200 && response.data.id) {
+                return { id: response.data.id };
             }
         } catch (error) {
             logger.error(`Unable to get external proxy URL for ${url}: ${error}`);
@@ -47,9 +52,9 @@ export class ImageService {
      * Upload an image from the local file system to the image service.
      * @param filePath - Path to the image file.
      * @param fileName - File name to use when uploading.
-     * @returns {Promise<string | undefined>} Asset key resolved or undefined if failed.
+     * @returns {Promise<UploadResult | undefined>} Asset key resolved or undefined if failed.
      */
-    public async uploadImage(filePath: string, fileName: string): Promise<string | undefined> {
+    public async uploadImage(filePath: string, fileName: string): Promise<UploadResult | undefined> {
         try {
             if (!fs.existsSync(filePath)) {
                 logger.error(`File not found at path: ${filePath}`);
@@ -66,8 +71,11 @@ export class ImageService {
                 },
             });
 
-            if (response.data && response.data.id) {
-                return response.data.id;
+            if (response.data && response.data.status === 200 && response.data.id) {
+                return {
+                    id: response.data.id,
+                    message_id: response.data.message_id,
+                };
             }
         } catch (error) {
             logger.error(`Unable to upload image ${fileName}: ${error}`);
@@ -83,7 +91,7 @@ export class ImageService {
     public async renewImage(assetId: string): Promise<string | undefined> {
         try {
             const response = await this.apiClient.post('/renew', { asset_id: assetId });
-            if (response.data && response.data.id) {
+            if (response.data && response.data.status === 200 && response.data.id) {
                 logger.info(`Successfully renewed asset: ${assetId}`);
                 return response.data.id;
             }

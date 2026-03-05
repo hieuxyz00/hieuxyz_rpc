@@ -1,4 +1,4 @@
-import { ImageService } from './ImageService';
+import { ImageService, UploadResult } from './ImageService';
 import * as path from 'path';
 
 /**
@@ -8,9 +8,9 @@ export abstract class RpcImage {
     /**
      * Resolve the image into an asset key that Discord can understand.
      * @param imageService - An instance of ImageService to handle uploads or proxies.
-     * @returns {Promise<string | undefined>} Asset key has been resolved.
+     * @returns {Promise<UploadResult | undefined>} Asset key has been resolved.
      */
-    abstract resolve(imageService: ImageService): Promise<string | undefined>;
+    abstract resolve(imageService: ImageService): Promise<UploadResult | undefined>;
 
     /**
      * Gets a unique key for this image instance, used for caching.
@@ -27,8 +27,9 @@ export class DiscordImage extends RpcImage {
         super();
     }
 
-    async resolve(): Promise<string | undefined> {
-        return this.imageKey.startsWith('mp:') ? this.imageKey : `mp:${this.imageKey}`;
+    async resolve(): Promise<UploadResult | undefined> {
+        const key = this.imageKey.startsWith('mp:') ? this.imageKey : `mp:${this.imageKey}`;
+        return { id: key };
     }
 
     getCacheKey(): string {
@@ -44,7 +45,7 @@ export class ExternalImage extends RpcImage {
         super();
     }
 
-    async resolve(imageService: ImageService): Promise<string | undefined> {
+    async resolve(imageService: ImageService): Promise<UploadResult | undefined> {
         return imageService.getExternalUrl(this.url);
     }
 
@@ -68,7 +69,7 @@ export class LocalImage extends RpcImage {
         this.fileName = fileName || path.basename(filePath);
     }
 
-    async resolve(imageService: ImageService): Promise<string | undefined> {
+    async resolve(imageService: ImageService): Promise<UploadResult | undefined> {
         return imageService.uploadImage(this.filePath, this.fileName);
     }
 
@@ -86,8 +87,8 @@ export class RawImage extends RpcImage {
         super();
     }
 
-    async resolve(__imageService: ImageService): Promise<string | undefined> {
-        return this.assetKey;
+    async resolve(__imageService: ImageService): Promise<UploadResult | undefined> {
+        return { id: this.assetKey };
     }
 
     getCacheKey(): string {
@@ -107,8 +108,8 @@ export class ApplicationImage extends RpcImage {
         super();
     }
 
-    async resolve(__imageService: ImageService): Promise<string | undefined> {
-        return `app_asset:${this.assetName}`;
+    async resolve(__imageService: ImageService): Promise<UploadResult | undefined> {
+        return { id: `app_asset:${this.assetName}` };
     }
 
     getCacheKey(): string {
