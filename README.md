@@ -21,10 +21,25 @@ An easy-to-use and powerful Discord Rich Presence (RPC) library built for the No
 
 ## Install
 
+See [API reference](docs/api.md) for options and connection behavior.
+
 Use `npm` or `yarn` to install libraries:
 
 ```bash
 npm i @hieuxyz/rpc
+```
+
+Requires Node.js 22+ or Bun. CommonJS (`.cjs`) and ES modules (`.mjs`) are both
+supported, with TypeScript declarations for each:
+
+```js
+// CommonJS: index.cjs
+const { Client, LocalImage } = require('@hieuxyz/rpc');
+```
+
+```js
+// ES module: index.mjs
+import { Client, LocalImage } from '@hieuxyz/rpc';
 ```
 
 ## How to use
@@ -192,7 +207,7 @@ This is the main starting point.
     -   `options.apiBaseUrl` (optional): Override the default image proxy service URL.
     -   `options.alwaysReconnect` (optional): If `true`, the client will attempt to reconnect even after a normal close. Defaults to `false`.
     -   `options.properties` (optional): An object to spoof client properties (OS, browser, device).
-    -   `options.connectionTimeout` (optional): Timeout in milliseconds for the initial connection. Defaults to `30000`.
+    -   `options.connectionTimeout` (optional): Timeout in milliseconds for each connection attempt through READY/RESUMED. Defaults to `30000`.
 -   `client.run()`: Start connecting to Discord Gateway.
 -   `client.rpc`: Access the instance of `HieuxyzRPC` to build the state.
 -   `client.createRPC()`: Create a new separate RPC instance (Multi-RPC).

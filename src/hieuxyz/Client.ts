@@ -24,10 +24,16 @@ export interface ClientOptions {
      */
     properties?: ClientProperties;
     /**
-     * (Optional) The timeout in milliseconds for the initial gateway connection.
+     * (Optional) Timeout in milliseconds for each attempt through READY/RESUMED.
      * Defaults to 30000 (30 seconds).
      */
     connectionTimeout?: number;
+    /** Gateway endpoint. Defaults to wss://gateway.discord.gg/. */
+    gatewayUrl?: string;
+    /** Initial retry delay in milliseconds. Defaults to 5000. */
+    reconnectDelay?: number;
+    /** Maximum retry delay in milliseconds. Defaults to 60000. */
+    maxReconnectDelay?: number;
 }
 
 /**
@@ -63,6 +69,8 @@ export class Client {
     private readonly websocket: DiscordWebSocket;
     private readonly imageService: ImageService;
     private readonly token: string;
+    private updateInFlight: Promise<void> | null = null;
+    private updateRequested = false;
 
     /**
      * Create a new Client instance.
@@ -78,8 +86,11 @@ export class Client {
 
         this.websocket = new DiscordWebSocket(this.token, {
             alwaysReconnect: options.alwaysReconnect ?? false,
-            properties: options.properties,
-            connectionTimeout: options.connectionTimeout,
+            ...(options.properties === undefined ? {} : { properties: options.properties }),
+            connectionTimeout: options.connectionTimeout ?? 30000,
+            gatewayUrl: options.gatewayUrl ?? 'wss://gateway.discord.gg/',
+            reconnectDelay: options.reconnectDelay ?? 5000,
+            maxReconnectDelay: options.maxReconnectDelay ?? 60000,
         });
         this.rpc = this.createRPC();
         this.printAbout();
@@ -115,13 +126,30 @@ export class Client {
      * Aggregates activities from all RPC instances and sends them to Discord.
      * Uses Promise.all for parallel asset resolution.
      */
-    private async sendAllActivities(): Promise<void> {
+    private sendAllActivities(): Promise<void> {
+        this.updateRequested = true;
+        if (this.updateInFlight) return this.updateInFlight;
+        this.updateInFlight = (async () => {
+            try {
+                while (this.updateRequested) {
+                    this.updateRequested = false;
+                    await this.sendCurrentActivities();
+                }
+            } finally {
+                this.updateInFlight = null;
+            }
+        })();
+        return this.updateInFlight;
+    }
+
+    private async sendCurrentActivities(): Promise<void> {
         const potentialActivities = await Promise.all(this.rpcs.map((rpc) => rpc.buildActivity()));
         const activities = potentialActivities.filter((a): a is Activity => a !== null);
         let status = 'online';
         for (let i = this.rpcs.length - 1; i >= 0; i--) {
-            if (this.rpcs[i].currentStatus) {
-                status = this.rpcs[i].currentStatus;
+            const rpc = this.rpcs[i];
+            if (rpc?.currentStatus) {
+                status = rpc.currentStatus;
                 break;
             }
         }
@@ -137,7 +165,7 @@ export class Client {
      * Displays information about the library.
      */
     private printAbout(): void {
-        const version = '1.2.5';
+        const version = '1.2.6';
         console.log(`
   _     _                               
  | |__ (_) ___ _   ___  ___   _ ______  

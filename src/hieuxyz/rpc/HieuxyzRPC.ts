@@ -81,7 +81,6 @@ export class HieuxyzRPC {
     constructor(imageService: ImageService, onUpdate: UpdateCallback) {
         this.imageService = imageService;
         this.onUpdate = onUpdate;
-        this.startBackgroundRenewal();
     }
 
     /**
@@ -135,7 +134,7 @@ export class HieuxyzRPC {
             try {
                 const url = new URL(source);
                 if (url.hostname === 'cdn.discordapp.com' || url.hostname === 'media.discordapp.net') {
-                    const discordAssetPath = url.pathname.substring(1);
+                    const discordAssetPath = url.pathname.substring(1) + url.search;
                     return new DiscordImage(discordAssetPath);
                 } else {
                     return new ExternalImage(source);
@@ -159,7 +158,7 @@ export class HieuxyzRPC {
     }
 
     private sanitize(str: string, length: number = 128): string {
-        return str.length > length ? str.substring(0, length) : str;
+        return Array.from(str).slice(0, length).join('');
     }
 
     /**
@@ -221,7 +220,10 @@ export class HieuxyzRPC {
      * @returns {this}
      */
     public setTimestamps(start?: number, end?: number): this {
-        this.activity.timestamps = { start, end };
+        this.activity.timestamps = {
+            ...(start === undefined ? {} : { start }),
+            ...(end === undefined ? {} : { end }),
+        };
         return this;
     }
 
@@ -245,7 +247,8 @@ export class HieuxyzRPC {
      */
     public setLargeImage(source: string | RpcImage, text?: string): this {
         this.assets.large_image = this._toRpcImage(source);
-        if (text) this.assets.large_text = this.sanitize(text);
+        if (text === undefined) delete this.assets.large_text;
+        else this.assets.large_text = this.sanitize(text);
         return this;
     }
 
@@ -257,7 +260,8 @@ export class HieuxyzRPC {
      */
     public setSmallImage(source: string | RpcImage, text?: string): this {
         this.assets.small_image = this._toRpcImage(source);
-        if (text) this.assets.small_text = this.sanitize(text);
+        if (text === undefined) delete this.assets.small_text;
+        else this.assets.small_text = this.sanitize(text);
         return this;
     }
 
@@ -331,7 +335,7 @@ export class HieuxyzRPC {
 
     /**
      * Set custom application ID for RPC.
-     * @param {string} id - Discord app ID (must be an 18 or 19 digit number string).
+     * @param {string} id - Discord app ID (17–20 ASCII digits).
      * @throws {Error} If ID is invalid.
      * @returns {this}
      */
@@ -373,43 +377,52 @@ export class HieuxyzRPC {
         return this;
     }
 
+    /** Remove activity details. */
     public clearDetails(): this {
-        this.activity.details = undefined;
+        delete this.activity.details;
         return this;
     }
+    /** Remove the activity state. */
     public clearState(): this {
-        this.activity.state = undefined;
+        delete this.activity.state;
         return this;
     }
+    /** Remove start and end timestamps. */
     public clearTimestamps(): this {
-        this.activity.timestamps = undefined;
+        delete this.activity.timestamps;
         return this;
     }
+    /** Remove party ID and size. */
     public clearParty(): this {
-        this.activity.party = undefined;
+        delete this.activity.party;
         return this;
     }
+    /** Remove buttons and their matching URLs. */
     public clearButtons(): this {
-        this.activity.buttons = undefined;
-        this.activity.metadata = undefined;
+        delete this.activity.buttons;
+        delete this.activity.metadata;
         return this;
     }
+    /** Remove join, spectate and match secrets. */
     public clearSecrets(): this {
-        this.activity.secrets = undefined;
+        delete this.activity.secrets;
         return this;
     }
+    /** Remove the instance flag, including an explicit false value. */
     public clearInstance(): this {
-        this.activity.instance = undefined;
+        delete this.activity.instance;
         return this;
     }
+    /** Remove the large image and its hover text. */
     public clearLargeImage(): this {
-        this.assets.large_image = undefined;
-        this.assets.large_text = undefined;
+        delete this.assets.large_image;
+        delete this.assets.large_text;
         return this;
     }
+    /** Remove the small image and its hover text. */
     public clearSmallImage(): this {
-        this.assets.small_image = undefined;
-        this.assets.small_text = undefined;
+        delete this.assets.small_image;
+        delete this.assets.small_text;
         return this;
     }
 
@@ -438,12 +451,14 @@ export class HieuxyzRPC {
             const parts = assetKey.split('/');
             if (messageId && parts.length >= 4) {
                 const channelId = parts[1];
-                let filename = parts[parts.length - 1];
-                if (filename.includes('?')) filename = filename.split('?')[0];
+                const filename = parts.at(-1)?.split('?')[0];
+                if (!channelId || !filename) return assetKey;
                 const renewId = `${channelId}/${messageId}/${filename}`;
                 const newAsset = await this.imageService.renewImage(renewId);
                 if (newAsset) {
-                    this.resolvedAssetsCache.set(cacheKey, newAsset);
+                    if (this.resolvedAssetsCache.get(cacheKey) === assetKey) {
+                        this.resolvedAssetsCache.set(cacheKey, newAsset);
+                    }
                     return newAsset;
                 }
             } else {
@@ -461,9 +476,14 @@ export class HieuxyzRPC {
         this.renewalInterval = setInterval(async () => {
             // logger.info('Running background asset renewal check...');
             for (const [cacheKey, assetKey] of this.resolvedAssetsCache.entries()) {
-                await this.renewAssetIfNeeded(cacheKey, assetKey);
+                try {
+                    await this.renewAssetIfNeeded(cacheKey, assetKey);
+                } catch (error) {
+                    logger.warn(`Asset renewal failed: ${error}`);
+                }
             }
         }, 600000);
+        this.renewalInterval.unref();
     }
 
     /**
@@ -480,31 +500,39 @@ export class HieuxyzRPC {
     /**
      * Ensure assets are fetched for the current application ID.
      */
-    private async ensureAppAssetsLoaded(): Promise<void> {
-        if (!this.applicationAssetsCache.has(this.applicationId)) {
+    private async ensureAppAssetsLoaded(applicationId = this.applicationId): Promise<void> {
+        if (!this.applicationAssetsCache.has(applicationId)) {
             logger.info(`Fetching assets for Application ID: ${this.applicationId}...`);
-            const assets = await this.imageService.fetchApplicationAssets(this.applicationId);
+            const assets = await this.imageService.fetchApplicationAssets(applicationId);
+            if (assets.length === 0) return;
+            if (this.applicationAssetsCache.size >= this.MAX_CACHE_SIZE) {
+                this.applicationAssetsCache.delete(this.applicationAssetsCache.keys().next().value!);
+            }
             const assetMap = new Map<string, string>();
             assets.forEach((asset) => {
                 assetMap.set(asset.name, asset.id);
             });
-            this.applicationAssetsCache.set(this.applicationId, assetMap);
+            this.applicationAssetsCache.set(applicationId, assetMap);
             logger.info(`Loaded ${assets.length} assets for Application ID: ${this.applicationId}.`);
         }
     }
 
-    private async resolveImage(image: RpcImage | undefined): Promise<string | undefined> {
+    private async resolveImage(
+        image: RpcImage | undefined,
+        applicationId = this.applicationId,
+    ): Promise<string | undefined> {
         if (!image) return undefined;
         const cacheKey = image.getCacheKey();
         if (cacheKey.startsWith('app_asset:')) {
-            await this.ensureAppAssetsLoaded();
+            await this.ensureAppAssetsLoaded(applicationId);
             const assetName = cacheKey.substring('app_asset:'.length);
-            const appAssets = this.applicationAssetsCache.get(this.applicationId);
+            const appAssets = this.applicationAssetsCache.get(applicationId);
             const assetId = appAssets?.get(assetName);
             if (!assetId) {
                 logger.warn(`Asset with name "${assetName}" not found for Application ID ${this.applicationId}.`);
                 return undefined;
             }
+            this.cacheAsset(cacheKey, assetId);
             return assetId;
         }
 
@@ -512,6 +540,7 @@ export class HieuxyzRPC {
             const oldestKey = this.resolvedAssetsCache.keys().next().value;
             if (oldestKey) {
                 this.resolvedAssetsCache.delete(oldestKey);
+                this.assetMessageIds.delete(oldestKey);
             }
         }
 
@@ -525,15 +554,25 @@ export class HieuxyzRPC {
         if (result && result.id) {
             if (result.message_id) {
                 this.assetMessageIds.set(cacheKey, result.message_id);
+                if (!this.renewalInterval) this.startBackgroundRenewal();
             }
             if (result.id.startsWith('app_asset:')) {
                 const recursiveImage = new ApplicationImage(result.id.substring(10));
-                return this.resolveImage(recursiveImage);
+                return this.resolveImage(recursiveImage, applicationId);
             }
-            this.resolvedAssetsCache.set(cacheKey, result.id);
+            this.cacheAsset(cacheKey, result.id);
             return result.id;
         }
         return undefined;
+    }
+
+    private cacheAsset(key: string, value: string): void {
+        if (this.resolvedAssetsCache.size >= this.MAX_CACHE_SIZE && !this.resolvedAssetsCache.has(key)) {
+            const oldest = this.resolvedAssetsCache.keys().next().value!;
+            this.resolvedAssetsCache.delete(oldest);
+            this.assetMessageIds.delete(oldest);
+        }
+        this.resolvedAssetsCache.set(key, value);
     }
 
     /**
@@ -542,24 +581,31 @@ export class HieuxyzRPC {
      * @returns {Promise<Activity | null>} The constructed activity or null if empty.
      */
     public async buildActivity(): Promise<Activity | null> {
-        if (Object.keys(this.activity).length === 0 && !this.assets.large_image && !this.assets.small_image) {
+        const activity = structuredClone(this.activity);
+        const assets = { ...this.assets };
+        const applicationId = this.applicationId;
+        const platform = this.platform;
+        if (
+            Object.values(this.activity).every((value) => value === undefined || value === null) &&
+            !this.assets.large_image &&
+            !this.assets.small_image
+        ) {
             return null;
         }
 
-        const large_image = await this.resolveImage(this.assets.large_image);
-        const small_image = await this.resolveImage(this.assets.small_image);
+        const large_image = await this.resolveImage(assets.large_image, applicationId);
+        const small_image = await this.resolveImage(assets.small_image, applicationId);
 
-        const finalAssets: { large_image?: string; large_text?: string; small_image?: string; small_text?: string } = {
-            large_text: this.assets.large_text,
-            small_text: this.assets.small_text,
-        };
+        const finalAssets: NonNullable<Activity['assets']> = {};
+        if (assets.large_text !== undefined) finalAssets.large_text = assets.large_text;
+        if (assets.small_text !== undefined) finalAssets.small_text = assets.small_text;
         if (large_image) finalAssets.large_image = large_image;
         if (small_image) finalAssets.small_image = small_image;
 
-        const finalActivity = { ...this.activity };
-        finalActivity.assets = large_image || small_image ? finalAssets : undefined;
-        finalActivity.application_id = this.applicationId;
-        finalActivity.platform = this.platform;
+        const finalActivity = activity;
+        if (large_image || small_image) finalActivity.assets = finalAssets;
+        finalActivity.application_id = applicationId;
+        finalActivity.platform = platform;
         if (!finalActivity.name) {
             finalActivity.name = 'hieuxyzRPC';
         }

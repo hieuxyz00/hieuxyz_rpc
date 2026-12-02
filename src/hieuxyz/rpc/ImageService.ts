@@ -3,6 +3,8 @@ import * as fs from 'fs';
 import FormData from 'form-data';
 import { logger } from '../utils/logger';
 
+export const DEFAULT_IMAGE_SERVICE_URL = 'https://rpc-api.hieuxyz.workers.dev';
+
 export interface DiscordAsset {
     id: string;
     type: number;
@@ -25,9 +27,13 @@ export class ImageService {
      * Create an ImageService instance.
      * @param apiBaseUrl - The base URL of the image upload/proxy API.
      */
-    constructor(apiBaseUrl: string = 'https://rpc.hieuxyz.fun') {
+    constructor(
+        apiBaseUrl: string = DEFAULT_IMAGE_SERVICE_URL,
+        private discordApiBaseUrl = 'https://discord.com/api/v10',
+    ) {
         this.apiClient = axios.create({
             baseURL: apiBaseUrl,
+            timeout: 30000,
         });
     }
 
@@ -109,9 +115,9 @@ export class ImageService {
      */
     public async fetchApplicationAssets(applicationId: string): Promise<DiscordAsset[]> {
         try {
-            const url = `https://discord.com/api/v9/oauth2/applications/${applicationId}/assets`;
-            const response = await axios.get<DiscordAsset[]>(url);
-            return response.data;
+            const url = `${this.discordApiBaseUrl}/oauth2/applications/${applicationId}/assets`;
+            const response = await axios.get<DiscordAsset[]>(url, { timeout: 30000 });
+            return Array.isArray(response.data) ? response.data : [];
         } catch (error) {
             const err = error as AxiosError;
             logger.error(

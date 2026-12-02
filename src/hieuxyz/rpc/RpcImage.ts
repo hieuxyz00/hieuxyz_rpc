@@ -74,7 +74,7 @@ export class LocalImage extends RpcImage {
     }
 
     getCacheKey(): string {
-        return `local:${this.filePath}`;
+        return `local:${this.filePath}:${this.fileName}`;
     }
 }
 

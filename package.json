@@ -1,11 +1,31 @@
 {
   "name": "@hieuxyz/rpc",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "description": "A Discord Rich Presence library for Node.js",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "main": "dist/index.cjs",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.cts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      },
+      "default": "./dist/index.cjs"
+    },
+    "./dist/*.js": "./dist/*.js",
+    "./dist/*.cjs": "./dist/*.cjs",
+    "./dist/*.mjs": "./dist/*.mjs",
+    "./dist/*": "./dist/*.js",
+    "./package.json": "./package.json"
+  },
   "files": [
     "dist",
+    "docs/api.md",
     "README.md",
     "LICENSE"
   ],
@@ -14,14 +34,15 @@
     "esbuild": "esbuild",
     "check": "tsc --noEmit",
     "dev": "tsx --env-file=.env examples/main.ts",
-    "dev:ts": "node -r ts-node/register --env-file=.env examples/main.ts",
     "build": "tsc",
-    "build:es": "esbuild src/index.ts --bundle --platform=node --minify --outfile=dist/index.ts",
+    "build:es": "bun run build && esbuild \"dist/**/*.js\" --platform=node --format=cjs --minify --outdir=dist --outbase=dist --allow-overwrite",
     "build:ex": "esbuild examples/main.ts --bundle --platform=node --minify --outfile=dist/main.js",
     "start:ex": "node --env-file=.env dist/main.js",
-    "lint": "eslint \"src/**/*.ts\" --report-unused-disable-directives --max-warnings 0",
-    "lint:fix": "eslint \"src/**/*.ts\" --fix",
-    "format": "prettier --write \"src/**/*.ts\" \"examples/**/*.ts\""
+    "lint": "eslint \"src/**/*.{ts,cts,mts}\" --report-unused-disable-directives --max-warnings 0",
+    "lint:fix": "eslint \"src/**/*.{ts,cts,mts}\" --fix",
+    "format": "prettier --write \"src/**/*.{ts,cts,mts}\" \"examples/**/*.ts\"",
+    "format:check": "prettier --check \"src/**/*.{ts,cts,mts}\" \"examples/**/*.ts\"",
+    "prepack": "bun run check && bun run lint && bun run format:check && bun run build"
   },
   "repository": {
     "type": "git",
@@ -38,22 +59,26 @@
     "url": "https://github.com/hieuxyz00/hieuxyz_rpc/issues"
   },
   "homepage": "https://github.com/hieuxyz00/hieuxyz_rpc#readme",
+  "publishConfig": { "access": "public" },
   "dependencies": {
-    "axios": "^1.13.6",
-    "ws": "^8.19.0"
+    "axios": "^1.21.1",
+    "form-data": "^4.0.6",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/node": "^25.3.3",
-    "@types/ws": "^8.18.1",
-    "esbuild": "^0.27.3",
-    "eslint": "^10.0.2",
-    "eslint-config-prettier": "^10.1.8",
-    "eslint-plugin-prettier": "^5.5.5",
-    "prettier": "^3.8.1",
-    "ts-node": "^10.9.2",
-    "tsx": "^4.21.0",
-    "typescript": "^5.9.3",
-    "typescript-eslint": "^8.56.1"
-  }
+    "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-prettier": "^5.5.7",
+    "prettier": "^3.10.1",
+    "tsx": "^4.23.15",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-eslint": "^8.74.0"
+  },
+  "packageManager": "bun@1.4.5",
+  "engines": { "node": ">=22.0.0" }
 }

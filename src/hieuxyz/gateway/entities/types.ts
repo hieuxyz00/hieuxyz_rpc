@@ -11,7 +11,8 @@ export enum ActivityType {
 
 export type ActivityTypeName = 'playing' | 'streaming' | 'listening' | 'watching' | 'custom' | 'competing';
 
-export type SettableActivityType = ActivityType | ActivityTypeName | number;
+/** Supported activity numbers (0–5), enum members, or names for editor completion. */
+export type SettableActivityType = ActivityType | ActivityTypeName;
 
 export interface GatewayPayload {
     op: OpCode;
